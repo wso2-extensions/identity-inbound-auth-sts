@@ -18,6 +18,7 @@
 
 package org.wso2.carbon.identity.sts.passive.ui;
 
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.DataProvider;
@@ -25,6 +26,7 @@ import org.testng.annotations.Test;
 import org.wso2.carbon.identity.common.testng.WithAxisConfiguration;
 import org.wso2.carbon.identity.common.testng.WithCarbonHome;
 import org.wso2.carbon.identity.common.testng.WithRealmService;
+import org.wso2.carbon.identity.sts.passive.ui.util.PassiveSTSUtil;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -35,7 +37,12 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertTrue;
 
@@ -84,6 +91,7 @@ public class PassiveSTSTest {
         };
         parameters.put(PassiveRequestorConstants.ACTION, new String[]{waValue});
         parameters.put(PassiveRequestorConstants.REPLY_TO, new String[]{wreply});
+        parameters.put(PassiveRequestorConstants.REALM, new String[]{"PassiveSTSSampleApp"});
         wreplySet.add("MalformedURL");
         wreplySet.add(wreply);
         when(request.getParameterMap()).thenReturn(parameters);
@@ -93,5 +101,41 @@ public class PassiveSTSTest {
 
         passiveSTS.doPost(request, response);
         assertTrue(true, "No MalformedURLException occurred.");
+    }
+
+    @DataProvider(name = "missingRealmData")
+    public Object[][] missingRealmData() {
+
+        return new Object[][]{
+                // wtrealm value
+                {null},
+                {""},
+                {"  "}
+        };
+    }
+
+    @Test(dataProvider = "missingRealmData")
+    public void testSignInRequestWithoutRealmIsRejected(String wtrealm) throws Exception {
+
+        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+        HttpServletResponse response = Mockito.mock(HttpServletResponse.class);
+        Map<String, String[]> parameters = new HashMap<>();
+        parameters.put(PassiveRequestorConstants.ACTION,
+                new String[]{PassiveRequestorConstants.REQUESTOR_ACTION_SIGNIN_10});
+        if (wtrealm != null) {
+            parameters.put(PassiveRequestorConstants.REALM, new String[]{wtrealm});
+        }
+        when(request.getParameterMap()).thenReturn(parameters);
+
+        try (MockedStatic<PassiveSTSUtil> passiveSTSUtil = mockStatic(PassiveSTSUtil.class)) {
+            passiveSTS.doGet(request, response);
+
+            // The request must be answered with an error page and must not reach the authentication framework.
+            passiveSTSUtil.verify(() -> PassiveSTSUtil.sendToErrorPage(eq(request), eq(response),
+                    eq(PassiveRequestorConstants.ERROR_AUTHENTICATION),
+                    eq(PassiveRequestorConstants.ERROR_MSG_MISSING_WTREALM)));
+        }
+        verify(response, never()).sendRedirect(anyString());
+        verify(request, never()).getHeaderNames();
     }
 }

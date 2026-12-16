@@ -782,6 +782,16 @@ public class PassiveSTS extends HttpServlet {
             throws IOException, ServletException, PassiveSTSException {
 
         Map<String, String[]> paramMap = request.getParameterMap();
+        if (StringUtils.isBlank(getAttribute(paramMap, PassiveRequestorConstants.REALM))) {
+            // wtrealm identifies the relying party and is required in a sign-in request. Without it the
+            // authentication framework cannot resolve the application, so reject the request here.
+            if (log.isDebugEnabled()) {
+                log.debug("Passive STS sign-in request received without the wtrealm parameter.");
+            }
+            PassiveSTSUtil.sendToErrorPage(request, response, ERROR_AUTHENTICATION,
+                    PassiveRequestorConstants.ERROR_MSG_MISSING_WTREALM);
+            return;
+        }
         String tenantDomain = resolveTenantDomain(paramMap);
         SessionDTO sessionDTO = buildSessionDTO(paramMap, tenantDomain, request.getQueryString());
 
